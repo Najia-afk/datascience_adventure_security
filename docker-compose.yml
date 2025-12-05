@@ -1,0 +1,15 @@
+services:
+  webapp:
+    build: .
+    container_name: security_analyzer
+    ports:
+      - "5004:5001"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - FLASK_ENV=production
+
+networks:
+  default:
+    external: true
+    name: web_network

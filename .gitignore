@@ -1,0 +1,76 @@
+# Cache directory
+/cache/
+
+# Data and Cache
+# /dataset/*  <-- Commented out to allow tracking dummy dataset
+/src/cache/
+.cache/
+/models/*
+/mlruns/*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+.Python
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.coverage.*
+
+# Virtual Environment
+/mission7_venv/
+venv/
+env/
+.venv/
+.env
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+*/.ipynb_checkpoints/*
+
+# IDE - VS Code
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*.swo
+
+# MacOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+
+# Logs and databases
+*.log
+logs/
+mlflow.log
+app.log
+*.sqlite
+*.db
+
+# PID files
+*.pid
+services.pid
+
+# Models and outputs (if large or sensitive)
+models/
+out/
+dataset/  # Uncomment if datasets are sensitive or large
+
+# Logs directory
+/logs/
+app/deployment.json
