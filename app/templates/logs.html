@@ -1,0 +1,13 @@
+<div class="card" style="background: white; padding: 20px; border-radius: 8px; color: #333;">
+    <h3>Log Explorer</h3>
+    <input type="text" name="search" 
+           hx-get="/security/dashboard/logs/search" 
+           hx-target="#log-results" 
+           hx-trigger="keyup changed delay:500ms" 
+           placeholder="Search logs (path, ip, method)..." 
+           style="width: 100%; padding: 10px; margin-bottom: 20px; border: 1px solid #ddd; border-radius: 4px;">
+    
+    <div id="log-results">
+        {% include 'log_rows.html' %}
+    </div>
+</div>

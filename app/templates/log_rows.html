@@ -1,0 +1,28 @@
+<table style="width: 100%; border-collapse: collapse; margin-top: 15px; color: #333;">
+    <thead>
+        <tr style="border-bottom: 2px solid #eee; text-align: left;">
+            <th style="padding: 10px; color: #333;">Time</th>
+            <th style="padding: 10px; color: #333;">IP</th>
+            <th style="padding: 10px; color: #333;">Method</th>
+            <th style="padding: 10px; color: #333;">Path</th>
+            <th style="padding: 10px; color: #333;">Status</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for log in logs %}
+        <tr style="border-bottom: 1px solid #eee;">
+            <td style="padding: 10px; color: #333;">{{ log.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td style="padding: 10px; color: #333;">{{ log.ip_address }}</td>
+            <td style="padding: 10px; color: #333;">{{ log.method }}</td>
+            <td style="padding: 10px; color: #333;">{{ log.path }}</td>
+            <td style="padding: 10px;">
+                <span style="padding: 2px 6px; border-radius: 4px; font-size: 12px; 
+                    background: {% if log.status_code < 300 %}#d4edda{% elif log.status_code < 400 %}#fff3cd{% else %}#f8d7da{% endif %};
+                    color: {% if log.status_code < 300 %}#155724{% elif log.status_code < 400 %}#856404{% else %}#721c24{% endif %};">
+                    {{ log.status_code }}
+                </span>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>

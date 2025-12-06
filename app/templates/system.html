@@ -1,0 +1,16 @@
+<div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;">
+    <div class="card" style="padding: 20px; background: white; border-radius: 8px; color: #333;">
+        <h3>CPU Usage (Load Avg 1m)</h3>
+        <div class="progress" style="height: 20px; background: #eee; border-radius: 10px; margin-top: 10px;">
+            <div class="progress-bar" style="width: {{ cpu_percent }}%; background: {% if cpu_percent > 80 %}#dc3545{% else %}#28a745{% endif %}; height: 100%; border-radius: 10px;"></div>
+        </div>
+        <p>{{ cpu_percent }}% (Approx)</p>
+    </div>
+    <div class="card" style="padding: 20px; background: white; border-radius: 8px; color: #333;">
+        <h3>Memory Usage</h3>
+        <div class="progress" style="height: 20px; background: #eee; border-radius: 10px; margin-top: 10px;">
+            <div class="progress-bar" style="width: {{ memory_percent }}%; background: {% if memory_percent > 80 %}#dc3545{% else %}#28a745{% endif %}; height: 100%; border-radius: 10px;"></div>
+        </div>
+        <p>{{ memory_used }}MB / {{ memory_total }}MB</p>
+    </div>
+</div>

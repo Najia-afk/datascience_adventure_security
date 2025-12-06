@@ -14,8 +14,11 @@ import plotly.utils
 import pandas as pd
 from user_agents import parse
 
+# Simple in-memory cache for GeoIP
+GEOIP_CACHE = {}
+
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev_secret_key")
+app.secret_key = os.environ.get('SECRET_KEY', 'dev_secret_key')
 
 # Database Configuration
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:////app/data/security.db'
@@ -42,8 +45,7 @@ class User(db.Model):
     picture = db.Column(db.String(255))
 
 # --- Log Parsing ---
-LOG_FILE_PATH = '/var/log/nginx/access.log'
-# Regex for standard Nginx log format
+LOG_FILE_PATH = '/var/log/nginx/access_file.log'
 LOG_PATTERN = re.compile(r'(?P<ip>[\d\.]+) - - \[(?P<time>.*?)\] "(?P<method>\w+) (?P<path>.*?) HTTP/.*?" (?P<status>\d+) \d+ ".*?" "(?P<agent>.*?)"')
 
 def parse_log_line(line):
@@ -51,155 +53,244 @@ def parse_log_line(line):
     if match:
         data = match.groupdict()
         try:
-            # Convert timestamp: 06/Dec/2025:10:00:00 +0000
             ts = datetime.strptime(data['time'].split()[0], '%d/%b/%Y:%H:%M:%S')
-            
             ua_string = data['agent']
             user_agent = parse(ua_string)
-            
-            return NginxLog(
-                ip_address=data['ip'],
-                timestamp=ts,
-                method=data['method'],
-                path=data['path'],
-                status_code=int(data['status']),
-                user_agent=ua_string,
-                browser=user_agent.browser.family,
-                os=user_agent.os.family,
-                device=user_agent.device.family
-            )
+            return NginxLog(ip_address=data['ip'], timestamp=ts, method=data['method'], path=data['path'], status_code=int(data['status']), user_agent=ua_string, browser=user_agent.browser.family, os=user_agent.os.family, device=user_agent.device.family)
         except Exception as e:
-            print(f"Error parsing line: {e}")
+            print(f'Error parsing line: {e}')
     return None
 
 def log_monitor():
-    """Background task to monitor and parse new log lines."""
-    # Wait for file to exist
     while not os.path.exists(LOG_FILE_PATH):
         time.sleep(5)
-        print(f"Waiting for log file at {LOG_FILE_PATH}...")
+    print(f'Monitoring {LOG_FILE_PATH}')
+    try:
+        with open(LOG_FILE_PATH, 'r') as f:
+            f.seek(0, 2)
+            while True:
+                line = f.readline()
+                if not line:
+                    time.sleep(1)
+                    continue
+                try:
+                    with app.app_context():
+                        log_entry = parse_log_line(line)
+                        if log_entry:
+                            db.session.add(log_entry)
+                            db.session.commit()
+                except Exception as e:
+                    print(f'Error processing line: {e}')
+    except Exception as e:
+        print(f'Monitor thread crashed: {e}')
 
-    print(f"Monitoring {LOG_FILE_PATH}")
-    with open(LOG_FILE_PATH, 'r') as f:
-        # Move to end of file to only read new logs on startup
-        f.seek(0, 2)
-        
-        while True:
-            line = f.readline()
-            if not line:
-                time.sleep(1)
-                continue
-            
-            with app.app_context():
-                log_entry = parse_log_line(line)
-                if log_entry:
-                    db.session.add(log_entry)
-                    db.session.commit()
-
-# Start background thread
 monitor_thread = threading.Thread(target=log_monitor, daemon=True)
+
+# --- Helpers ---
+def get_overview_data():
+    total_requests = NginxLog.query.count()
+    unique_visitors = db.session.query(NginxLog.ip_address).distinct().count()
+    recent_logs = NginxLog.query.order_by(NginxLog.timestamp.desc()).limit(10).all()
+    
+    # Time Series Bar Chart (Requests per Hour)
+    # SQLite specific date truncation
+    time_counts = db.session.query(
+        db.func.strftime('%Y-%m-%d %H:00:00', NginxLog.timestamp).label('hour'), 
+        db.func.count(NginxLog.id)
+    ).group_by('hour').order_by('hour').all()
+    
+    if time_counts:
+        time_df = pd.DataFrame(time_counts, columns=['Time', 'Requests'])
+        fig_status = px.bar(time_df, x='Time', y='Requests', title='Traffic Volume (Hourly)')
+        fig_status.update_layout(xaxis_title='Time', yaxis_title='Requests')
+        graph_status = json.dumps(fig_status, cls=plotly.utils.PlotlyJSONEncoder)
+    else:
+        graph_status = '{}'
+    
+    # Get top IPs for the map
+    top_ips = db.session.query(NginxLog.ip_address, db.func.count(NginxLog.ip_address)).group_by(NginxLog.ip_address).order_by(db.func.count(NginxLog.ip_address).desc()).limit(20).all()
+    top_ips_list = [{'ip': ip, 'count': count} for ip, count in top_ips]
+
+    return {
+        'total_requests': total_requests, 
+        'unique_visitors': unique_visitors, 
+        'recent_logs': recent_logs, 
+        'graph_status': graph_status, 
+        'top_ips': top_ips_list
+    }
+
+def get_system_stats():
+    try:
+        # CPU Load (1 min avg)
+        with open('/proc/loadavg', 'r') as f:
+            load_avg = float(f.read().split()[0])
+        cpu_percent = min(int(load_avg * 100), 100) 
+        
+        # Memory
+        mem_info = {}
+        with open('/proc/meminfo', 'r') as f:
+            for line in f:
+                parts = line.split(':')
+                if len(parts) == 2:
+                    mem_info[parts[0].strip()] = int(parts[1].strip().split()[0])
+        
+        total_mem = mem_info.get('MemTotal', 1) // 1024 # MB
+        avail_mem = mem_info.get('MemAvailable', 0) // 1024 # MB
+        used_mem = total_mem - avail_mem
+        mem_percent = int((used_mem / total_mem) * 100)
+        
+        return {
+            'cpu_percent': cpu_percent,
+            'memory_percent': mem_percent,
+            'memory_used': used_mem,
+            'memory_total': total_mem
+        }
+    except:
+        return {
+            'cpu_percent': 0,
+            'memory_percent': 0,
+            'memory_used': 0,
+            'memory_total': 0
+        }
 
 # --- Routes ---
 
+@app.route('/api/geoip/<ip_address>')
+def get_geoip(ip_address):
+    if ip_address in GEOIP_CACHE:
+        return jsonify(GEOIP_CACHE[ip_address])
+    
+    if ip_address.startswith('127.') or ip_address.startswith('172.') or ip_address.startswith('192.168.') or ip_address.startswith('10.'):
+         data = {"status": "fail", "message": "private range", "lat": 0, "lon": 0, "city": "Internal", "country": "Local Network"}
+         GEOIP_CACHE[ip_address] = data
+         return jsonify(data)
+
+    try:
+        response = requests.get(f'http://ip-api.com/json/{ip_address}', timeout=5)
+        if response.status_code == 200:
+            data = response.json()
+            GEOIP_CACHE[ip_address] = data
+            return jsonify(data)
+        else:
+            return jsonify({"status": "fail", "message": "upstream error"}), 502
+    except Exception as e:
+        return jsonify({"status": "fail", "message": str(e)}), 500
+
 @app.route('/')
 def index():
-    google_client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
-    # If HTMX request, return partial
+    google_client_id = os.environ.get('GOOGLE_CLIENT_ID', '')
+    
+    # If HTMX request, return partial content
     if request.headers.get('HX-Request'):
         if 'user_id' in session:
+            # If logged in, return the dashboard content directly
             return dashboard_content()
         else:
+            # If not logged in, return the login form partial
             return render_template('login.html', google_client_id=google_client_id)
     
-    # Full page load (if accessed directly, though mostly via proxy)
+    # Full page load (if accessed directly)
     if 'user_id' in session:
-        return render_template('base_dashboard.html') # Wrapper for dashboard
-    return render_template('base_login.html', google_client_id=google_client_id) # Wrapper for login
+        data = get_overview_data()
+        return render_template('base_dashboard.html', 
+                               user_name=session.get('user_name'),
+                               user_picture=session.get('user_picture'),
+                               **data)
+    
+    return render_template('base_login.html', google_client_id=google_client_id)
 
 @app.route('/login', methods=['POST'])
 def login():
-    # Simple password check for demo
-    data = request.form
-    password = data.get('password')
-    if password == "admin123": # Replace with secure check or env var
-        session['user_id'] = 'admin'
-        session['user_name'] = 'Admin'
-        return dashboard_content()
-    
-    return "<div class='alert alert-danger'>Invalid password</div>"
-
-@app.route('/auth/google', methods=['POST'])
-def google_auth():
-    token = request.json.get('credential')
-    if not token:
-        return jsonify({'error': 'No token provided'}), 400
-        
-    try:
-        # Verify token
-        client_id = os.environ.get("GOOGLE_CLIENT_ID")
-        id_info = id_token.verify_oauth2_token(token, google_requests.Request(), client_id)
-        
-        email = id_info['email']
-        name = id_info.get('name', '')
-        picture = id_info.get('picture', '')
-        
-        # Create or update user
-        user = User.query.filter_by(email=email).first()
-        if not user:
-            user = User(email=email, name=name, picture=picture)
-            db.session.add(user)
-            db.session.commit()
+    # Handle Google Login
+    token = request.form.get('credential')
+    if token:
+        try:
+            id_info = id_token.verify_oauth2_token(token, google_requests.Request(), os.environ.get('GOOGLE_CLIENT_ID'))
+            session['user_id'] = id_info['sub']
+            session['user_email'] = id_info['email']
+            session['user_name'] = id_info.get('name')
+            session['user_picture'] = id_info.get('picture')
             
-        session['user_id'] = user.id
-        session['user_name'] = user.name
-        session['user_picture'] = user.picture
-        
-        return jsonify({'status': 'success'})
-        
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+            # Check if user exists in DB, if not add them
+            user = User.query.filter_by(email=session['user_email']).first()
+            if not user:
+                user = User(email=session['user_email'], name=session['user_name'], picture=session['user_picture'])
+                db.session.add(user)
+                db.session.commit()
+                
+            return redirect(url_for('index'))
+        except ValueError:
+            return 'Invalid token', 400
 
-@app.route('/dashboard')
-def dashboard_content():
-    if 'user_id' not in session:
-        return render_template('login.html')
-        
-    # Fetch stats
-    total_requests = NginxLog.query.count()
-    unique_visitors = db.session.query(NginxLog.ip_address).distinct().count()
-    
-    # Recent logs
-    recent_logs = NginxLog.query.order_by(NginxLog.timestamp.desc()).limit(10).all()
-    
-    # Charts data
-    # 1. Requests over time (last 24h)
-    # Simplified for demo: Group by hour
-    
-    # 2. Status codes
-    status_counts = db.session.query(NginxLog.status_code, db.func.count(NginxLog.status_code)).group_by(NginxLog.status_code).all()
-    status_df = pd.DataFrame(status_counts, columns=['Status', 'Count'])
-    fig_status = px.pie(status_df, values='Count', names='Status', title='Status Codes')
-    graph_status = json.dumps(fig_status, cls=plotly.utils.PlotlyJSONEncoder)
+    # Handle Password Login (Dev Mode)
+    password = request.form.get('password')
+    if password:
+        if password == os.environ.get('ADMIN_PASSWORD', 'admin'):
+            session['user_id'] = 'admin'
+            session['user_email'] = 'admin@localhost'
+            session['user_name'] = 'Administrator'
+            session['user_picture'] = None 
+            return redirect('/security/')
+        else:
+            google_client_id = os.environ.get('GOOGLE_CLIENT_ID', '')
+            return render_template('login.html', error="Invalid password", google_client_id=google_client_id)
 
-    return render_template('dashboard.html', 
-                           total_requests=total_requests,
-                           unique_visitors=unique_visitors,
-                           recent_logs=recent_logs,
-                           graph_status=graph_status,
-                           user_name=session.get('user_name'),
-                           user_picture=session.get('user_picture'))
+    return 'Missing credentials', 400
 
 @app.route('/logout')
 def logout():
     session.clear()
-    google_client_id = os.environ.get("GOOGLE_CLIENT_ID", "")
+    # Return the login partial for HTMX to swap
+    google_client_id = os.environ.get('GOOGLE_CLIENT_ID', '')
     return render_template('login.html', google_client_id=google_client_id)
 
-# Initialize DB
-with app.app_context():
-    db.create_all()
-    if not monitor_thread.is_alive():
-        monitor_thread.start()
+@app.route('/dashboard')
+def dashboard_content():
+    if 'user_id' not in session:
+        return render_template('login.html', google_client_id=os.environ.get('GOOGLE_CLIENT_ID', ''))
+    
+    data = get_overview_data()
+    return render_template('dashboard.html', 
+                           user_name=session.get('user_name'),
+                           user_picture=session.get('user_picture'),
+                           **data)
+
+@app.route('/dashboard/overview')
+def dashboard_overview():
+    if 'user_id' not in session: return 'Unauthorized', 401
+    data = get_overview_data()
+    return render_template('overview.html', **data)
+
+@app.route('/dashboard/logs')
+def dashboard_logs():
+    if 'user_id' not in session: return 'Unauthorized', 401
+    logs = NginxLog.query.order_by(NginxLog.timestamp.desc()).limit(20).all()
+    return render_template('logs.html', logs=logs)
+
+@app.route('/dashboard/logs/search')
+def dashboard_logs_search():
+    if 'user_id' not in session: return 'Unauthorized', 401
+    query = request.args.get('search', '')
+    if query:
+        search = f'%{query}%'
+        logs = NginxLog.query.filter(
+            (NginxLog.path.like(search)) | 
+            (NginxLog.ip_address.like(search)) | 
+            (NginxLog.method.like(search))
+        ).order_by(NginxLog.timestamp.desc()).limit(50).all()
+    else:
+        logs = NginxLog.query.order_by(NginxLog.timestamp.desc()).limit(50).all()
+    return render_template('log_rows.html', logs=logs)
+
+@app.route('/dashboard/system')
+def dashboard_system():
+    if 'user_id' not in session: return 'Unauthorized', 401
+    data = get_system_stats()
+    return render_template('system.html', **data)
 
 if __name__ == '__main__':
+    with app.app_context():
+        db.create_all()
+    monitor_thread.start()
     app.run(host='0.0.0.0', port=5001, debug=True)
+

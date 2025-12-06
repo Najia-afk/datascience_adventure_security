@@ -10,65 +10,43 @@
         </div>
     </div>
 
-    <!-- Stats Cards -->
-    <div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 30px;">
-        <div class="card" style="padding: 20px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-            <h3 style="margin: 0; font-size: 14px; color: #666;">Total Requests</h3>
-            <p style="margin: 10px 0 0; font-size: 24px; font-weight: bold;">{{ total_requests }}</p>
-        </div>
-        <div class="card" style="padding: 20px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-            <h3 style="margin: 0; font-size: 14px; color: #666;">Unique Visitors</h3>
-            <p style="margin: 10px 0 0; font-size: 24px; font-weight: bold;">{{ unique_visitors }}</p>
-        </div>
+    <!-- Tabs -->
+    <div class="tabs" style="margin-bottom: 20px; border-bottom: 1px solid #444; display: flex; gap: 10px;">
+        <button hx-get="/security/dashboard/overview" hx-target="#tab-content" class="btn-tab active" style="background: none; border: none; color: white; padding: 10px 20px; cursor: pointer; border-bottom: 2px solid #007bff;">Overview</button>
+        <button hx-get="/security/dashboard/logs" hx-target="#tab-content" class="btn-tab" style="background: none; border: none; color: #aaa; padding: 10px 20px; cursor: pointer; border-bottom: 2px solid transparent;">Log Explorer</button>
+        <button hx-get="/security/dashboard/system" hx-target="#tab-content" class="btn-tab" style="background: none; border: none; color: #aaa; padding: 10px 20px; cursor: pointer; border-bottom: 2px solid transparent;">System Health</button>
     </div>
 
-    <!-- Charts -->
-    <div class="charts-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px;">
-        <div class="chart-card" style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-            <div id="status-chart"></div>
-        </div>
+    <div id="tab-content">
+        {% include "overview.html" %}
     </div>
-
-    <!-- Recent Logs Table -->
-    <div class="logs-table" style="background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-        <h3>Recent Access Logs</h3>
-        <div style="overflow-x: auto;">
-            <table style="width: 100%; border-collapse: collapse; margin-top: 15px;">
-                <thead>
-                    <tr style="border-bottom: 2px solid #eee; text-align: left;">
-                        <th style="padding: 10px;">Time</th>
-                        <th style="padding: 10px;">IP</th>
-                        <th style="padding: 10px;">Method</th>
-                        <th style="padding: 10px;">Path</th>
-                        <th style="padding: 10px;">Status</th>
-                        <th style="padding: 10px;">Browser</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for log in recent_logs %}
-                    <tr style="border-bottom: 1px solid #eee;">
-                        <td style="padding: 10px;">{{ log.timestamp.strftime('%H:%M:%S') }}</td>
-                        <td style="padding: 10px;">{{ log.ip_address }}</td>
-                        <td style="padding: 10px;">{{ log.method }}</td>
-                        <td style="padding: 10px;">{{ log.path }}</td>
-                        <td style="padding: 10px;">
-                            <span style="padding: 2px 6px; border-radius: 4px; font-size: 12px; 
-                                background: {% if log.status_code < 300 %}#d4edda{% elif log.status_code < 400 %}#fff3cd{% else %}#f8d7da{% endif %};
-                                color: {% if log.status_code < 300 %}#155724{% elif log.status_code < 400 %}#856404{% else %}#721c24{% endif %};">
-                                {{ log.status_code }}
-                            </span>
-                        </td>
-                        <td style="padding: 10px;">{{ log.browser }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-    <script>
-        var statusGraph = {{ graph_status | safe }};
-        Plotly.newPlot('status-chart', statusGraph.data, statusGraph.layout);
-    </script>
 </div>
+
+<script>
+    // Handle tab switching styles
+    document.body.addEventListener("htmx:afterOnLoad", function(evt) {
+        if (evt.target.id === "tab-content") {
+            const path = evt.detail.requestConfig.path;
+            document.querySelectorAll(".btn-tab").forEach(btn => {
+                const btnPath = btn.getAttribute("hx-get");
+                if (btnPath === path) {
+                    btn.style.color = "white";
+                    btn.style.borderBottom = "2px solid #007bff";
+                } else {
+                    btn.style.color = "#aaa";
+                    btn.style.borderBottom = "2px solid transparent";
+                }
+            });
+        }
+    });
+
+    // Ensure active tab is highlighted on initial load if needed
+    document.addEventListener("DOMContentLoaded", function() {
+        // Default to Overview active
+        const overviewBtn = document.querySelector('button[hx-get="/security/dashboard/overview"]');
+        if (overviewBtn) {
+            overviewBtn.style.color = "white";
+            overviewBtn.style.borderBottom = "2px solid #007bff";
+        }
+    });
+</script>

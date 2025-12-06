@@ -6,6 +6,7 @@ services:
       - "5004:5001"
     volumes:
       - ./data:/app/data
+      - ./app:/app/app
     environment:
       - FLASK_ENV=production
 
