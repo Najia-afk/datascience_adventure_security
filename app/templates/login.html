@@ -1,0 +1,55 @@
+<div class="login-container" style="max-width: 400px; margin: 50px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+    <h2 style="text-align: center; color: #333;">Security Dashboard</h2>
+    
+    <!-- Password Login -->
+    <form hx-post="/security/login" hx-target="#main-content" class="mb-4">
+        <div class="form-group" style="margin-bottom: 15px;">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" class="form-control" style="width: 100%; padding: 8px; margin-top: 5px; border: 1px solid #ccc; border-radius: 4px;" required>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%; padding: 10px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer;">Login</button>
+    </form>
+
+    <div style="text-align: center; margin: 20px 0; position: relative;">
+        <hr style="border: 0; border-top: 1px solid #eee;">
+        <span style="position: absolute; top: -10px; left: 50%; transform: translateX(-50%); background: white; padding: 0 10px; color: #777;">OR</span>
+    </div>
+
+    <!-- Google Login -->
+    <div id="g_id_onload"
+         data-client_id="{{ google_client_id }}"
+         data-callback="handleCredentialResponse"
+         data-auto_select="false">
+    </div>
+    <div class="g_id_signin"
+         data-type="standard"
+         data-size="large"
+         data-theme="outline"
+         data-text="sign_in_with"
+         data-shape="rectangular"
+         data-logo_alignment="left"
+         data-width="360">
+    </div>
+
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+        function handleCredentialResponse(response) {
+            fetch('/security/auth/google', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ credential: response.credential })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    // Reload via HTMX or redirect
+                    htmx.ajax('GET', '/security/', '#main-content');
+                } else {
+                    alert('Login failed: ' + data.error);
+                }
+            });
+        }
+    </script>
+</div>
